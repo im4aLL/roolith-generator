@@ -121,13 +121,19 @@ class FileParser
      *
      * @param string[] $lines
      * @param string $value
-     * @return array{instructions: array<string, string>, lines: string[]}
+     * @return array{instructions: array<string, string>, lines: string[]}|null
      */
-    private function bindValue(array $lines, string $value): array
+    private function bindValue(array $lines, string $value): ?array
     {
+        $split = $this->splitNameAndPath($value);
+
+        if ($split === null) {
+            return null;
+        }
+
         $result = [];
         $instructions = [
-            FileConstants::FILE_NAME => $this->titleCase($value),
+            FileConstants::FILE_NAME => $this->titleCase($split['name']),
         ];
         $prefix = $this->config['instructionPrefix'] ?? '#';
 
@@ -139,14 +145,72 @@ class FileParser
                     $instructions[$instruction['name']] = $instruction['value'];
                 }
             } else {
-                $result[] = $this->applyValueToLine($line, $value);
+                $result[] = $this->applyValueToLine($line, $split['name']);
             }
+        }
+
+        if ($split['path'] !== '') {
+            $base = $instructions[FileConstants::OUTPUT_BASE_DIR] ?? '';
+            $instructions[FileConstants::OUTPUT_BASE_DIR] = $base === '' ? $split['path'] : rtrim($base, '/').'/'.$split['path'];
+            $result = $this->applyPathToNamespace($result, $split['path']);
         }
 
         return [
             'instructions' => $instructions,
             'lines' => $result,
         ];
+    }
+
+    /**
+     * Append a relative path to the first namespace declaration when present.
+     *
+     * @param string[] $lines
+     * @param string $path Slash separated relative path.
+     * @return string[]
+     */
+    private function applyPathToNamespace(array $lines, string $path): array
+    {
+        $suffix = str_replace('/', '\\', $path);
+
+        foreach ($lines as $index => $line) {
+            if (preg_match('/^(\s*namespace\s+)([^;\s]+)(\s*;)/i', $line, $matches) !== 1) {
+                continue;
+            }
+
+            $lines[$index] = $matches[1].rtrim($matches[2], '\\').'\\'.$suffix.$matches[3];
+
+            break;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Split a name into relative directory path and file name.
+     *
+     * @param string $value
+     * @return array{path: string, name: string}|null Null when the name is unsafe.
+     */
+    private function splitNameAndPath(string $value): ?array
+    {
+        $segments = explode('/', $value);
+        $name = array_pop($segments);
+
+        if (!is_string($name) || ($value !== '' && $name === '') || $name === '.' || $name === '..' || str_contains($name, '..')) {
+            return null;
+        }
+
+        $pathSegments = [];
+
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return null;
+            }
+
+            $pathSegments[] = $this->titleCase($segment);
+        }
+
+        return ['path' => implode('/', $pathSegments), 'name' => $name];
     }
 
     /**

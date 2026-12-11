@@ -132,6 +132,122 @@ class FileParserTest extends TestCase
         $this->assertSame('', $parsedTemplate['instructions']['fileName']);
     }
 
+    public function testShouldParseNestedNameIntoBaseDirAndFileName()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $parsedTemplate = $this->instance->parseTemplate('controller', 'Demo/DemoController');
+
+        $this->assertIsArray($parsedTemplate);
+        $this->assertSame('Controllers/Demo', $parsedTemplate['instructions']['outputBaseDir']);
+        $this->assertSame('DemoController', $parsedTemplate['instructions']['fileName']);
+        $this->assertContains('class DemoController extends Controller', $parsedTemplate['lines']);
+    }
+
+    public function testShouldTitleCaseNestedPathSegments()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $parsedTemplate = $this->instance->parseTemplate('controller', 'admin/sub/demoController');
+
+        $this->assertIsArray($parsedTemplate);
+        $this->assertSame('Controllers/Admin/Sub', $parsedTemplate['instructions']['outputBaseDir']);
+        $this->assertSame('DemoController', $parsedTemplate['instructions']['fileName']);
+    }
+
+    public function testShouldAppendPathToNamespace()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $parsedTemplate = $this->instance->parseTemplate('controller', 'Demo/DemoController');
+
+        $this->assertIsArray($parsedTemplate);
+        $this->assertContains('namespace Something\\Demo;', $parsedTemplate['lines']);
+        $this->assertNotContains('namespace Something;', $parsedTemplate['lines']);
+    }
+
+    public function testShouldAppendMultiSegmentPathToNamespace()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $parsedTemplate = $this->instance->parseTemplate('controller', 'admin/sub/demoController');
+
+        $this->assertIsArray($parsedTemplate);
+        $this->assertContains('namespace Something\\Admin\\Sub;', $parsedTemplate['lines']);
+    }
+
+    public function testShouldKeepNamespaceWhenNameHasNoPath()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $parsedTemplate = $this->instance->parseTemplate('controller', 'demoController');
+
+        $this->assertIsArray($parsedTemplate);
+        $this->assertContains('namespace Something;', $parsedTemplate['lines']);
+    }
+
+    public function testShouldLeaveLinesWithoutNamespaceUntouched()
+    {
+        $templateDir = sys_get_temp_dir().'/fileparser-'.uniqid();
+        $this->assertTrue(mkdir($templateDir, 0755, true));
+        file_put_contents($templateDir.'/plain.txt', "<?php\nclass {{name}} {}");
+
+        $this->instance->setDirectory($templateDir);
+
+        try {
+            $parsedTemplate = $this->instance->parseTemplate('plain', 'Demo/DemoController');
+
+            $this->assertIsArray($parsedTemplate);
+            $this->assertSame(['<?php', 'class DemoController {}'], $parsedTemplate['lines']);
+            $this->assertSame('Demo', $parsedTemplate['instructions']['outputBaseDir']);
+        } finally {
+            unlink($templateDir.'/plain.txt');
+            rmdir($templateDir);
+        }
+    }
+
+    public function testShouldPreserveNamespaceSpacingAndCase()
+    {
+        $templateDir = sys_get_temp_dir().'/fileparser-'.uniqid();
+        $this->assertTrue(mkdir($templateDir, 0755, true));
+        file_put_contents($templateDir.'/spaced.txt', "<?php\nNamespace App\\Core ;\nclass {{name}} {}");
+
+        $this->instance->setDirectory($templateDir);
+
+        try {
+            $parsedTemplate = $this->instance->parseTemplate('spaced', 'Demo/DemoController');
+
+            $this->assertIsArray($parsedTemplate);
+            $this->assertSame(['<?php', 'Namespace App\\Core\\Demo ;', 'class DemoController {}'], $parsedTemplate['lines']);
+        } finally {
+            unlink($templateDir.'/spaced.txt');
+            rmdir($templateDir);
+        }
+    }
+
+    public function testShouldReturnNullForUnsafeNestedName()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $this->assertNull($this->instance->parseTemplate('controller', '../Escape'));
+        $this->assertNull($this->instance->parseTemplate('controller', 'Demo/../Escape'));
+        $this->assertNull($this->instance->parseTemplate('controller', 'Demo/..'));
+        $this->assertNull($this->instance->parseTemplate('controller', 'Demo//DemoController'));
+        $this->assertNull($this->instance->parseTemplate('controller', 'Demo/DemoController/'));
+        $this->assertNull($this->instance->parseTemplate('controller', 'Demo/De..mo'));
+    }
+
+    public function testShouldPassBackslashNameThrough()
+    {
+        $this->instance->setDirectory(__DIR__.'/test-template');
+
+        $parsedTemplate = $this->instance->parseTemplate('controller', 'Demo\\DemoController');
+
+        $this->assertIsArray($parsedTemplate);
+        $this->assertSame('Demo\\DemoController', $parsedTemplate['instructions']['fileName']);
+        $this->assertSame('Controllers', $parsedTemplate['instructions']['outputBaseDir']);
+    }
+
     public function testShouldSupportCustomInstruction()
     {
         $templateDir = sys_get_temp_dir().'/fileparser-'.uniqid();

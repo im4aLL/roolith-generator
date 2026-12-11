@@ -82,6 +82,32 @@ class GenerateCommandTest extends TestCase
         }
     }
 
+    public function testShouldCreateNestedFolderAndFileWhenNameContainsPath()
+    {
+        $baseDir = sys_get_temp_dir().'/gen-cmd-'.uniqid();
+        mkdir($baseDir, 0755, true);
+
+        $command = $this->makeCommand('controller', 'Demo/DemoController');
+        $console = new Console();
+        $fileParser = new FileParser();
+        $fileParser->setDirectory(__DIR__.'/test-template');
+        $fileGenerator = new FileGenerator();
+        $fileGenerator->setProjectBaseDir($baseDir);
+
+        $this->expectOutputRegex('/DemoController\.php has been created!/');
+
+        try {
+            (new GenerateCommand())->handle($command, $console, $fileParser, $fileGenerator);
+
+            $createdFile = $baseDir.'/Controllers/Demo/DemoController.php';
+            $this->assertTrue(is_dir($baseDir.'/Controllers/Demo'));
+            $this->assertTrue(is_file($createdFile));
+            $this->assertStringContainsString('class DemoController', (string) file_get_contents($createdFile));
+        } finally {
+            $fileGenerator->deleteDir($baseDir);
+        }
+    }
+
     public function testShouldOutputErrorWhenParseFails()
     {
         $command = $this->makeCommand('controller', 'Demo');
